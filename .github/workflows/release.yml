@@ -1,7 +1,7 @@
 # Tests and builds Geppetto on every push and pull request. On pushes to the
-# default branch it publishes its archive, icon, screenshot and catalogue
-# (apps.json) as the "latest" release: one of the sources Dazzle's
-# catalogue lists, from which Settings installs and updates Geppetto.
+# default branch it publishes it for the store to list, from which
+# Settings installs and updates Geppetto: as every app of Dazzle's does, with
+# Dazzle's workflow (dazzleos/dazzle, .github/workflows/app.yml).
 name: Release
 
 on:
@@ -20,102 +20,10 @@ concurrency:
   cancel-in-progress: ${{ github.ref_name != github.event.repository.default_branch }}
 
 jobs:
-  build:
-    runs-on: ubuntu-24.04
-    steps:
-      # Dazzle beside Geppetto, as build.zig.zon has it (../dazzle).
-      - uses: actions/checkout@v4
-        with:
-          path: geppetto
-      - uses: actions/checkout@v4
-        with:
-          repository: dazzleos/dazzle
-          path: dazzle
-
-      - name: Cache Zig
-        uses: actions/cache@v4
-        with:
-          path: dazzle/build/zig
-          key: zig-${{ runner.os }}-${{ hashFiles('dazzle/scripts/zig') }}
-
-      - name: Test
-        working-directory: geppetto
-        run: ../dazzle/scripts/zig build test --summary new
-
-      # Signed with the key Dazzle's apps are (and Settings trusts).
-      - name: Build
-        working-directory: geppetto
-        env:
-          DAZZLE_SIGNING_KEY: ${{ secrets.DAZZLE_SIGNING_KEY }}
-        run: |
-          ../dazzle/scripts/zig build
-          ls -l zig-out/apps
-
-      # Handed to the publish job (and kept a day: the release keeps
-      # them).
-      - uses: actions/upload-artifact@v4
-        with:
-          name: geppetto
-          path: geppetto/zig-out/apps/
-          if-no-files-found: error
-          retention-days: 1
-
-  publish:
-    needs: build
-    if: github.event_name == 'push' && github.ref_name == github.event.repository.default_branch
-    runs-on: ubuntu-24.04
+  release:
+    uses: dazzleos/dazzle/.github/workflows/app.yml@main
+    with:
+      title: Geppetto
     permissions:
       contents: write
-    concurrency:
-      group: publish
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: geppetto
-          path: dist
-
-      # One release, "latest", replaced by each build: Dazzle's catalogue
-      # lists its download link, which stays the same.
-      - name: Replace the latest release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          short=$(echo "$GITHUB_SHA" | cut -c1-7)
-          echo "The latest build of Geppetto, from commit $short ($(date -u +%Y-%m-%d)). Install it from Settings, Software, on Dazzle." > notes.md
-          gh release delete latest --cleanup-tag --yes || true
-          gh release create latest dist/* \
-            --target "$GITHUB_SHA" --title "Geppetto (latest build, $short)" \
-            --notes-file notes.md --latest
-
-      # Each build also as a release of its own, tagged by its commit,
-      # which the store (dazzleos/store) lists: its files stay as they are
-      # (the latest release's are replaced by the next build's). The ten
-      # newest are kept.
-      - name: A release of this build
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          short=$(echo "$GITHUB_SHA" | cut -c1-7)
-          tag="build-$short"
-          gh release view "$tag" > /dev/null 2>&1 || gh release create "$tag" dist/* \
-            --target "$GITHUB_SHA" --title "Geppetto (build $short)" \
-            --notes "The build of Geppetto from commit $short, as dazzleos/store lists it." --latest=false
-          gh release list --limit 100 --json tagName,createdAt \
-            --jq '[.[] | select(.tagName | startswith("build-"))] | sort_by(.createdAt) | reverse | .[10:] | .[].tagName' |
-            while read -r old; do gh release delete "$old" --cleanup-tag --yes; done
-
-      # The store lists this build at once (not at its next scheduled run,
-      # which GitHub often runs late or not at all). STORE_TOKEN: a token
-      # that may start dazzleos/store's workflows; without it, the store
-      # lists the build when it next runs.
-      - name: Have the store list it
-        env:
-          GH_TOKEN: ${{ secrets.STORE_TOKEN }}
-        run: |
-          if [ -z "$GH_TOKEN" ]; then
-            echo "No STORE_TOKEN: the store lists this build when it next runs"
-            exit 0
-          fi
-          gh workflow run store.yml -R dazzleos/store
+    secrets: inherit
