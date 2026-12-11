@@ -8,8 +8,8 @@
         // Geppetto is built with. To build with a Dazzle checkout beside
         // it instead: `zig build --fork=../dazzle`.
         .dazzle = .{
-            .url = "git+https://github.com/dazzleos/dazzle#b849c27ba7a42b26161675b38017609125c90f8e",
-            .hash = "dazzle-0.0.0-ze61II-6sQCIouWz-n5OXDNZ959YL-SYHDBMSrLAsjXk",
+            .url = "git+https://github.com/dazzleos/dazzle#d721e54d76570683a315b2cdf2d7e4287ef3c227",
+            .hash = "dazzle-0.0.0-ze61IF_wPAH_WxLj7HF9XsQueg8N7-gdo3Caxa9Si-JV",
         },
     },
     .paths = .{
